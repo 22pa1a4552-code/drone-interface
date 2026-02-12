@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Drone System</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body {
+    margin: 0;
+    font-family: 'Segoe UI', sans-serif;
+    background: radial-gradient(circle at center, #0a0f1c, #000);
+    color: #e6edf3;
+    overflow-x: hidden;
+}
+
+/* Main Title */
+.main-title {
+    text-align: center;
+    padding: 20px;
+    font-size: 30px;
+    font-weight: bold;
+    color: #00f7ff;
+    text-shadow: 0 0 20px #00f7ff;
+}
+
+/* Glass Panel */
+.glass {
+    background: rgba(255,255,255,0.05);
+    backdrop-filter: blur(20px);
+    border-radius: 20px;
+    border: 1px solid rgba(255,255,255,0.1);
+    box-shadow: 0 15px 40px rgba(0,0,0,0.6);
+    padding: 20px;
+    transform: perspective(800px) rotateX(5deg);
+    transition: transform 0.3s ease;
+}
+
+.glass:hover {
+    transform: perspective(800px) rotateX(0deg) scale(1.02);
+}
+
+/* Layout */
+.dashboard {
+    display: grid;
+    grid-template-columns: 200px 1fr 200px;
+    gap: 30px;
+    padding: 30px;
+}
+
+/* Artificial Horizon */
+.horizon {
+    position: relative;
+    height: 150px;
+    overflow: hidden;
+}
+
+.horizon-bg {
+    position: absolute;
+    width: 200%;
+    height: 200%;
+    background: linear-gradient(to bottom, #1e3a8a 50%, #78350f 50%);
+    transform-origin: center;
+    transition: transform 0.5s ease;
+}
+
+.horizon-line {
+    position: absolute;
+    width: 100%;
+    height: 3px;
+    background: #00f7ff;
+    top: 50%;
+}
+
+/* Vertical Bars */
+.vertical-bar {
+    height: 300px;
+    position: relative;
+    background: #0f172a;
+    border-radius: 15px;
+    overflow: hidden;
+}
+
+.fill {
+    position: absolute;
+    bottom: 0;
+    width: 100%;
+    height: 0%;
+    background: linear-gradient(to top, red, yellow, lime);
+    transition: height 0.4s ease;
+}
+
+/* Speed Gauge */
+.gauge {
+    position: relative;
+    width: 320px;
+    height: 320px;
+    border-radius: 50%;
+    background: radial-gradient(circle at center, #000 60%, #111);
+    border: 3px solid #00f7ff;
+    box-shadow: 0 0 40px #00f7ff;
+}
+
+.needle {
+    position: absolute;
+    width: 5px;
+    height: 120px;
+    background: red;
+    top: 70px;
+    left: 50%;
+    transform-origin: bottom center;
+    transform: translateX(-50%) rotate(-120deg);
+    transition: transform 0.4s ease;
+}
+
+.speed-value {
+    position: absolute;
+    bottom: 40px;
+    width: 100%;
+    text-align: center;
+    font-size: 22px;
+    font-weight: bold;
+    color: #00f7ff;
+}
+
+/* Chart */
+canvas {
+    background: rgba(255,255,255,0.03);
+    border-radius: 15px;
+    margin-top: 20px;
+}
+
+/* Compass */
+.compass {
+    width: 150px;
+    height: 150px;
+    border-radius: 50%;
+    border: 2px solid #00f7ff;
+    margin: auto;
+    position: relative;
+    box-shadow: 0 0 20px #00f7ff;
+}
+
+.compass-needle {
+    position: absolute;
+    width: 3px;
+    height: 60px;
+    background: #00f7ff;
+    top: 30px;
+    left: 50%;
+    transform-origin: bottom center;
+    transform: translateX(-50%) rotate(0deg);
+}
+</style>
+</head>
+
+<body>
+
+<div class="main-title"> DRONE SYSTEM</div>
+
+<div class="dashboard">
+
+    <!-- Altitude -->
+    <div class="glass">
+        <h3>ALTITUDE</h3>
+        <div class="vertical-bar">
+            <div id="altitudeFill" class="fill"></div>
+        </div>
+    </div>
+
+    <!-- Center -->
+    <div>
+
+        <!-- Horizon -->
+        <div class="glass horizon">
+            <h3>ARTIFICIAL HORIZON</h3>
+            <div id="horizonBG" class="horizon-bg"></div>
+            <div class="horizon-line"></div>
+        </div>
+
+        <!-- Speed Gauge -->
+        <div class="glass" style="margin-top:30px; display:flex; justify-content:center;">
+            <div class="gauge">
+                <div id="speedNeedle" class="needle"></div>
+                <div id="speedValue" class="speed-value">0 km/h</div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Battery + Compass -->
+    <div class="glass">
+        <h3>BATTERY</h3>
+        <div class="vertical-bar">
+            <div id="batteryFill" class="fill"></div>
+        </div>
+
+        <h3 style="margin-top:30px;">COMPASS</h3>
+        <div class="compass">
+            <div id="compassNeedle" class="compass-needle"></div>
+        </div>
+    </div>
+
+</div>
+
+<div class="glass" style="margin:30px;">
+    <h3>ALTITUDE TREND</h3>
+    <canvas id="chart"></canvas>
+</div>
+
+<script>
+const ws = new WebSocket("ws://127.0.0.1:8000/ws");
+
+const ctx = document.getElementById("chart").getContext("2d");
+const chart = new Chart(ctx, {
+    type: "line",
+    data: { labels: [], datasets: [{
+        label: "Altitude",
+        data: [],
+        borderColor: "#00f7ff",
+        borderWidth: 2,
+        tension: 0.4
+    }]},
+    options: { animation: false }
+});
+
+let counter = 0;
+
+ws.onmessage = function(event) {
+    const data = JSON.parse(event.data);
+    counter++;
+
+    // Speed
+    document.getElementById("speedValue").innerText = data.speed + " km/h";
+    const angle = (data.speed / 100) * 240 - 120;
+    document.getElementById("speedNeedle").style.transform =
+        "translateX(-50%) rotate(" + angle + "deg)";
+
+    // Altitude
+    document.getElementById("altitudeFill").style.height =
+        (data.altitude % 100) + "%";
+
+    // Battery
+    document.getElementById("batteryFill").style.height =
+        data.battery + "%";
+
+    // Artificial Horizon
+    const pitch = (data.altitude % 20) - 10;
+    const roll = (data.speed % 20) - 10;
+    document.getElementById("horizonBG").style.transform =
+        "rotate(" + roll + "deg) translateY(" + pitch + "px)";
+
+    // Compass
+    const heading = Math.floor(Math.random() * 360);
+    document.getElementById("compassNeedle").style.transform =
+        "translateX(-50%) rotate(" + heading + "deg)";
+
+    // Chart
+    chart.data.labels.push(counter);
+    chart.data.datasets[0].data.push(data.altitude);
+    if (chart.data.labels.length > 40) {
+        chart.data.labels.shift();
+        chart.data.datasets[0].data.shift();
+    }
+    chart.update();
+};
+</script>
+
+</body>
+</html>
